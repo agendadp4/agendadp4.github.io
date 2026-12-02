@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Papan Undangan Rapat & Agenda Kegiatan - DP4 Blora</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
+
+  <header class="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white shadow-lg sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-xl">📋</div>
+        <div>
+          <h1 class="text-lg md:text-xl font-bold tracking-tight">Papan Undangan & Agenda Rapat</h1>
+          <p class="text-xs text-blue-200 flex items-center gap-2">
+            <span id="syncStatus" class="inline-flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Memuat data...
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button type="button" id="btnRefresh"
+          class="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition flex items-center gap-1.5 cursor-pointer">
+          🔄 <span class="hidden sm:inline">Refresh</span>
+        </button>
+        <button type="button" id="btnAdminToggle"
+          class="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition flex items-center gap-1.5 shadow cursor-pointer">
+          🔑 Mode Admin
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <section id="adminToolbar" class="hidden bg-amber-50 border-b border-amber-200">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 text-xs font-semibold text-amber-900">
+        <span class="px-2 py-0.5 rounded bg-amber-200 text-amber-950">ADMIN AKTIF</span>
+        <span>Perubahan langsung tersimpan online ke GitHub.</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="cursor-pointer px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shadow-sm flex items-center gap-1.5">
+          📄 Upload Surat PDF / Scan
+          <input type="file" id="pdfInput" accept="application/pdf,image/*" class="hidden" />
+        </label>
+        <button type="button" id="btnAddManual"
+          class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm flex items-center gap-1.5 cursor-pointer">
+          ➕ Tambah Manual
+        </button>
+        <button type="button" id="btnLogoutAdmin"
+          class="px-3 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold transition cursor-pointer">
+          🔒 Kunci
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <p class="text-xs text-slate-500 font-medium">Total Agenda</p>
+        <p id="statTotal" class="text-2xl font-bold text-slate-800 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-xl border border-blue-200 shadow-sm">
+        <p class="text-xs text-blue-600 font-medium">Hari Ini</p>
+        <p id="statToday" class="text-2xl font-bold text-blue-700 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm">
+        <p class="text-xs text-emerald-600 font-medium">Akan Datang</p>
+        <p id="statUpcoming" class="text-2xl font-bold text-emerald-700 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <p class="text-xs text-slate-500 font-medium">Selesai</p>
+        <p id="statPast" class="text-2xl font-bold text-slate-500 mt-1">0</p>
+      </div>
+    </div>
+
+    <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm mb-6 flex flex-col md:flex-row gap-3 justify-between">
+      <div class="flex flex-wrap gap-1.5" id="filterTabs">
+        <button type="button" data-filter="aktif"
+          class="filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white cursor-pointer">
+          Hari Ini & Mendatang
+        </button>
+        <button type="button" data-filter="today"
+          class="filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">
+          Hari Ini
+        </button>
+        <button type="button" data-filter="all"
+          class="filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">
+          Semua Riwayat
+        </button>
+        <button type="button" data-filter="past"
+          class="filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">
+          Selesai
+        </button>
+      </div>
+      <div class="relative w-full md:w-72">
+        <input type="text" id="searchInput" placeholder="Cari acara, tempat, pengundang..."
+          class="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <span class="absolute left-3 top-2 text-slate-400 text-xs">🔍</span>
+      </div>
+    </div>
+
+    <div id="agendaList" class="space-y-4"></div>
+  </main>
+
+  <footer class="text-center text-xs text-slate-400 py-5 border-t border-slate-200 bg-white mt-8">
+    Papan Informasi Agenda & Undangan Rapat • DP4 Kabupaten Blora
+  </footer>
+
+  <!-- Modal Token Admin -->
+  <div id="tokenModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
+      <h2 class="text-lg font-bold text-slate-800 mb-1">🔑 Aktifkan Mode Admin</h2>
+      <p class="text-xs text-slate-500 mb-4">
+        Masukkan <strong>GitHub Personal Access Token</strong> untuk mengaktifkan fitur Upload PDF, Tambah, Edit, dan Hapus agenda.
+      </p>
+      <input type="password" id="githubTokenInput" placeholder="github_pat_xxxxxxxxxxxx"
+        class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      <div class="flex justify-end gap-2">
+        <button type="button" id="btnCloseTokenModal" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">Batal</button>
+        <button type="button" id="btnSaveToken" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">Masuk Admin</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Form -->
+  <div id="formModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4 z-50 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl my-8">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+        <h2 id="formModalTitle" class="text-lg font-bold text-slate-800">Tambah Agenda Undangan</h2>
+        <button type="button" id="btnCloseFormModal" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">&times;</button>
+      </div>
+
+      <div id="ocrProgressBox" class="hidden mb-4 p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-800">
+        <p id="ocrStatusText" class="font-semibold">Membaca dokumen...</p>
+        <div class="w-full bg-indigo-200 h-1.5 rounded-full mt-2 overflow-hidden">
+          <div id="ocrProgressBar" class="bg-indigo-600 h-1.5 rounded-full transition-all" style="width: 15%"></div>
+        </div>
+      </div>
+
+      <form id="agendaForm" class="space-y-3.5 text-xs">
+        <input type="hidden" id="editId" />
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Nomor Surat</label>
+            <input type="text" id="fNomor" placeholder="Contoh: 005/123/2026"
+              class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Instansi / Pengundang *</label>
+            <input type="text" id="fPengundang" required placeholder="Contoh: Sekretariat Daerah / DP4 Blora"
+              class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Acara / Perihal Rapat *</label>
+          <input type="text" id="fAcara" required placeholder="Contoh: Rapat Koordinasi Ketahanan Pangan"
+            class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Tanggal Pelaksanaan *</label>
+            <input type="date" id="fTanggal" required
+              class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Waktu / Pukul *</label>
+            <input type="text" id="fWaktu" required placeholder="Contoh: 09.00 WIB - Selesai"
+              class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Tempat / Lokasi *</label>
+          <input type="text" id="fTempat" required placeholder="Contoh: Ruang Rapat Bupati / Zoom Meeting"
+            class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Catatan / Peserta / Keterangan</label>
+          <textarea id="fKeterangan" rows="2" placeholder="Catatan tambahan, pakaian, atau disposisi peserta..."
+            class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+        </div>
+
+        <details id="rawTextWrapper" class="hidden bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+          <summary class="cursor-pointer font-semibold text-slate-600">Lihat Teks Asli Hasil Pembacaan PDF/OCR</summary>
+          <textarea id="rawExtractedText" rows="4" readonly class="w-full mt-2 p-2 text-[11px] bg-white border border-slate-200 rounded font-mono text-slate-600"></textarea>
+        </details>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+          <button type="button" id="btnCancelForm"
+            class="px-4 py-2 rounded-xl font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">Batal</button>
+          <button type="submit" id="btnSaveAgenda"
+            class="px-5 py-2 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow cursor-pointer">
+            💾 Simpan ke GitHub
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-3 rounded-xl shadow-xl text-xs font-semibold text-white transition-all"></div>
+
+  <script>
+    const GITHUB_OWNER = 'agendadp4';
+    const GITHUB_REPO  = 'agendadp4.github.io';
+    const FILE_PATH    = 'data-undangan.json';
+    const API_URL      = 'https://api.github.com/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/contents/' + FILE_PATH;
+
+    let agendaData = [];
+    let currentSha = null;
+    let currentFilter = 'aktif';
+    let adminToken = localStorage.getItem('gh_agenda_token') || '';
+
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    function showToast(msg, type) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      const bg = type === 'error' ? 'bg-rose-600' : (type === 'info' ? 'bg-indigo-600' : 'bg-emerald-600');
+      el.className = 'fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-xl text-xs font-semibold text-white ' + bg;
+      el.classList.remove('hidden');
+      setTimeout(function() { el.classList.add('hidden'); }, 3500);
+    }
+
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let binary = '';
+      for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary);
+    }
+
+    function base64ToUtf8(base64) {
+      const binary = atob(base64.replace(/\s/g, ''));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    function updateAdminUI() {
+      const toolbar = document.getElementById('adminToolbar');
+      const btn = document.getElementById('btnAdminToggle');
+      if (adminToken) {
+        toolbar.classList.remove('hidden');
+        btn.innerHTML = '✅ Admin Aktif';
+        btn.className = 'px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition flex items-center gap-1.5 shadow cursor-pointer';
+      } else {
+        toolbar.classList.add('hidden');
+        btn.innerHTML = '🔑 Mode Admin';
+        btn.className = 'px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition flex items-center gap-1.5 shadow cursor-pointer';
+      }
+      renderList();
+    }
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    async function loadData(notify) {
+      const statusEl = document.getElementById('syncStatus');
+      try {
+        if (adminToken) {
+          const res = await fetch(API_URL + '?t=' + Date.now(), {
+            headers: {
+              'Accept': 'application/vnd.github.v3+json',
+              'Authorization': 'Bearer ' + adminToken
+            }
+          });
+          if (res.ok) {
+            const meta = await res.json();
+            currentSha = meta.sha;
+            agendaData = JSON.parse(base64ToUtf8(meta.content));
+            statusEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Tersinkron Real-time (GitHub)';
+            if (notify) showToast('Data terbaru berhasil dimuat!');
+            renderList();
+            return;
+          }
+        }
+        const fallback = await fetch('./' + FILE_PATH + '?t=' + Date.now());
+        if (!fallback.ok) throw new Error('File tidak ditemukan');
+        agendaData = await fallback.json();
+        statusEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Tersinkron Online';
+        if (notify) showToast('Data terbaru berhasil dimuat!');
+      } catch (e) {
+        agendaData = [];
+        statusEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-rose-400"></span> Gagal memuat data';
+      }
+      renderList();
+    }
+
+    async function pushToGitHub(newData, commitMsg) {
+      if (!adminToken) {
+        openModal('tokenModal');
+        throw new Error('Token admin belum diisi');
+      }
+
+      const checkRes = await fetch(API_URL + '?t=' + Date.now(), {
+        headers: {
+          'Authorization': 'Bearer ' + adminToken,
+          'Accept': 'application/vnd.github.v3+json'
+        }
+      });
+      if (checkRes.ok) {
+        const meta = await checkRes.json();
+        currentSha = meta.sha;
+      }
+
+      const payload = {
+        message: commitMsg,
+        content: utf8ToBase64(JSON.stringify(newData, null, 2)),
+        sha: currentSha || undefined
+      };
+
+      const putRes = await fetch(API_URL, {
+        method: 'PUT',
+        headers: {
+          'Authorization': 'Bearer ' + adminToken,
+          'Accept': 'application/vnd.github.v3+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (!putRes.ok) {
+        const errData = await putRes.json();
+        throw new Error(errData.message || 'Gagal menyimpan ke GitHub');
+      }
+
+      const result = await putRes.json();
+      currentSha = result.content.sha;
+      agendaData = newData;
+      renderList();
+    }
+
+    function getTodayStr() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return y + '-' + m + '-' + d;
+    }
+
+    function formatTanggalIndo(isoDate) {
+      if (!isoDate) return '-';
+      const parts = isoDate.split('-');
+      if (parts.length !== 3) return isoDate;
+      const date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      return date.toLocaleDateString('id-ID', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+      });
+    }
+
+    function renderList() {
+      const today = getTodayStr();
+      const query = document.getElementById('searchInput').value.toLowerCase().trim();
+
+      document.getElementById('statTotal').textContent = agendaData.length;
+      document.getElementById('statToday').textContent = agendaData.filter(function(i) { return i.tanggal === today; }).length;
+      document.getElementById('statUpcoming').textContent = agendaData.filter(function(i) { return i.tanggal > today; }).length;
+      document.getElementById('statPast').textContent = agendaData.filter(function(i) { return i.tanggal < today; }).length;
+
+      let filtered = agendaData.filter(function(item) {
+        if (currentFilter === 'aktif' && item.tanggal < today) return false;
+        if (currentFilter === 'today' && item.tanggal !== today) return false;
+        if (currentFilter === 'past' && item.tanggal >= today) return false;
+        if (query) {
+          const hay = (item.acara + ' ' + item.pengundang + ' ' + item.tempat + ' ' + item.nomor + ' ' + item.keterangan).toLowerCase();
+          if (hay.indexOf(query) === -1) return false;
+        }
+        return true;
+      });
+
+      filtered.sort(function(a, b) {
+        return currentFilter === 'past' ? b.tanggal.localeCompare(a.tanggal) : a.tanggal.localeCompare(b.tanggal);
+      });
+
+      const container = document.getElementById('agendaList');
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center"><p class="text-3xl mb-2">📭</p><p class="text-sm font-semibold text-slate-700">Tidak ada agenda rapat pada kategori ini</p></div>';
+        return;
+      }
+
+      container.innerHTML = filtered.map(function(item) {
+        let badge = '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500">SELESAI</span>';
+        let borderClass = 'border-slate-200';
+        if (item.tanggal === today) {
+          badge = '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-700">HARI INI</span>';
+          borderClass = 'border-blue-400 ring-1 ring-blue-100';
+        } else if (item.tanggal > today) {
+          badge = '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">MENDATANG</span>';
+        }
+
+        const adminBtns = adminToken
+          ? '<div class="flex items-center gap-1.5 mt-3 pt-3 border-t border-slate-100 justify-end">' +
+            '<button type="button" onclick="editAgenda(\'' + item.id + '\')" class="px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-semibold cursor-pointer">✏️ Edit</button>' +
+            '<button type="button" onclick="deleteAgenda(\'' + item.id + '\')" class="px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer">🗑️ Hapus</button>' +
+            '</div>'
+          : '';
+
+        const ketHtml = item.keterangan
+          ? '<div class="sm:col-span-2 flex items-start gap-2 pt-1 border-t border-slate-200/70"><span>📝</span><span><strong>Catatan:</strong> ' + item.keterangan + '</span></div>'
+          : '';
+
+        return '<article class="bg-white rounded-2xl border ' + borderClass + ' p-5 shadow-sm hover:shadow-md transition">' +
+          '<div class="flex flex-wrap items-start justify-between gap-2 mb-2">' +
+            '<div class="flex flex-wrap items-center gap-2">' + badge +
+              '<span class="text-xs font-semibold text-slate-500">' + (item.pengundang || '-') + '</span>' +
+              (item.nomor ? '<span class="text-[11px] text-slate-400">• No: ' + item.nomor + '</span>' : '') +
+            '</div>' +
+            '<span class="text-xs font-bold text-slate-700 bg-slate-100 px-3 py-1 rounded-lg">📅 ' + formatTanggalIndo(item.tanggal) + '</span>' +
+          '</div>' +
+          '<h3 class="text-base md:text-lg font-bold text-slate-900 mb-3">' + item.acara + '</h3>' +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600 bg-slate-50 p-3 rounded-xl">' +
+            '<div class="flex items-center gap-2"><span>⏰</span><span><strong>Waktu:</strong> ' + (item.waktu || '-') + '</span></div>' +
+            '<div class="flex items-center gap-2"><span>📍</span><span><strong>Tempat:</strong> ' + (item.tempat || '-') + '</span></div>' +
+            ketHtml +
+          '</div>' + adminBtns +
+        '</article>';
+      }).join('');
+    }
+
+    function openFormModal(prefill) {
+      document.getElementById('agendaForm').reset();
+      document.getElementById('editId').value = '';
+      document.getElementById('ocrProgressBox').classList.add('hidden');
+      document.getElementById('rawTextWrapper').classList.add('hidden');
+      document.getElementById('formModalTitle').textContent = (prefill && prefill.id) ? 'Edit Agenda Undangan' : 'Tambah Agenda Undangan';
+
+      if (prefill) {
+        if (prefill.id) document.getElementById('editId').value = prefill.id;
+        document.getElementById('fNomor').value = prefill.nomor || '';
+        document.getElementById('fPengundang').value = prefill.pengundang || '';
+        document.getElementById('fAcara').value = prefill.acara || '';
+        document.getElementById('fTanggal').value = prefill.tanggal || getTodayStr();
+        document.getElementById('fWaktu').value = prefill.waktu || '';
+        document.getElementById('fTempat').value = prefill.tempat || '';
+        document.getElementById('fKeterangan').value = prefill.keterangan || '';
+        if (prefill.rawText) {
+          document.getElementById('rawExtractedText').value = prefill.rawText;
+          document.getElementById('rawTextWrapper').classList.remove('hidden');
+        }
+      } else {
+        document.getElementById('fTanggal').value = getTodayStr();
+      }
+      openModal('formModal');
+    }
+
+    window.editAgenda = function(id) {
+      const item = agendaData.find(function(i) { return i.id === id; });
+      if (item) openFormModal(item);
+    };
+
+    window.deleteAgenda = async function(id) {
+      if (!confirm('Hapus agenda undangan ini secara permanen?')) return;
+      try {
+        showToast('Menghapus dari GitHub...', 'info');
+        const updated = agendaData.filter(function(i) { return i.id !== id; });
+        await pushToGitHub(updated, 'Hapus agenda ID ' + id);
+        showToast('✅ Agenda berhasil dihapus!');
+      } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+      }
+    };
+
+    function parseInvitationText(text) {
+      const clean = text.replace(/\r/g, '\n');
+      const lines = clean.split('\n').map(function(l) { return l.trim(); }).filter(Boolean);
+      const getField = function(regex) {
+        const m = clean.match(regex);
+        return m ? m[1].replace(/\s+/g, ' ').trim() : '';
+      };
+
+      const nomor = getField(/(?:Nomor|No\.?)\s*[:\-]\s*([^\n]+)/i);
+      const acara = getField(/(?:Perihal|Hal|Acara)\s*[:\-]\s*([^\n]+)/i);
+      const waktu = getField(/(?:Waktu|Pukul|Jam)\s*[:\-]\s*([^\n]+)/i);
+      const tempat = getField(/(?:Tempat|Lokasi|Bertempat di)\s*[:\-]\s*([^\n]+)/i);
+      const keterangan = getField(/(?:Catatan|Keterangan|Pakaian)\s*[:\-]\s*([^\n]+)/i);
+
+      let pengundang = '';
+      const dinasLine = lines.slice(0, 6).find(function(l) { return /DINAS|SEKRETARIAT|BADAN|KANTOR|KECAMATAN|BUPATI/i.test(l); });
+      if (dinasLine) pengundang = dinasLine;
+
+      const bulanMap = {
+        januari:'01', februari:'02', maret:'03', april:'04', mei:'05', juni:'06',
+        juli:'07', agustus:'08', september:'09', oktober:'10', november:'11', desember:'12'
+      };
+      let tanggal = getTodayStr();
+      const tglMatch = clean.match(/(\d{1,2})\s+(Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember)\s+(20\d{2})/i);
+      if (tglMatch) {
+        const d = String(tglMatch[1]).padStart(2, '0');
+        const m = bulanMap[tglMatch[2].toLowerCase()];
+        if (m) tanggal = tglMatch[3] + '-' + m + '-' + d;
+      }
+      return { nomor: nomor, pengundang: pengundang, acara: acara, tanggal: tanggal, waktu: waktu, tempat: tempat, keterangan: keterangan };
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+      document.getElementById('btnAdminToggle').addEventListener('click', function() {
+        if (adminToken) {
+          showToast('Mode Admin sudah aktif.', 'info');
+        } else {
+          document.getElementById('githubTokenInput').value = '';
+          openModal('tokenModal');
+        }
+      });
+
+      document.getElementById('btnCloseTokenModal').addEventListener('click', function() { closeModal('tokenModal'); });
+      document.getElementById('btnSaveToken').addEventListener('click', function() {
+        const val = document.getElementById('githubTokenInput').value.trim();
+        if (!val) return showToast('Token tidak boleh kosong!', 'error');
+        adminToken = val;
+        localStorage.setItem('gh_agenda_token', adminToken);
+        closeModal('tokenModal');
+        updateAdminUI();
+        loadData(true);
+      });
+
+      document.getElementById('btnLogoutAdmin').addEventListener('click', function() {
+        adminToken = '';
+        localStorage.removeItem('gh_agenda_token');
+        updateAdminUI();
+        showToast('Mode Admin dikunci.', 'info');
+      });
+
+      document.getElementById('btnRefresh').addEventListener('click', function() { loadData(true); });
+      document.getElementById('btnAddManual').addEventListener('click', function() { openFormModal(null); });
+      document.getElementById('btnCloseFormModal').addEventListener('click', function() { closeModal('formModal'); });
+      document.getElementById('btnCancelForm').addEventListener('click', function() { closeModal('formModal'); });
+      document.getElementById('searchInput').addEventListener('input', renderList);
+
+      document.querySelectorAll('.filter-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          currentFilter = btn.dataset.filter;
+          document.querySelectorAll('.filter-btn').forEach(function(b) {
+            b.className = b.dataset.filter === currentFilter
+              ? 'filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white cursor-pointer'
+              : 'filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer';
+          });
+          renderList();
+        });
+      });
+
+      document.getElementById('agendaForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const btn = document.getElementById('btnSaveAgenda');
+        btn.disabled = true;
+        btn.textContent = '⏳ Menyimpan...';
+
+        const id = document.getElementById('editId').value;
+        const item = {
+          id: id || String(Date.now()),
+          nomor: document.getElementById('fNomor').value.trim(),
+          pengundang: document.getElementById('fPengundang').value.trim(),
+          acara: document.getElementById('fAcara').value.trim(),
+          tanggal: document.getElementById('fTanggal').value,
+          waktu: document.getElementById('fWaktu').value.trim(),
+          tempat: document.getElementById('fTempat').value.trim(),
+          keterangan: document.getElementById('fKeterangan').value.trim()
+        };
+
+        try {
+          const updated = id
+            ? agendaData.map(function(x) { return x.id === id ? item : x; })
+            : [item].concat(agendaData);
+          await pushToGitHub(updated, (id ? 'Update' : 'Tambah') + ' agenda: ' + item.acara);
+          closeModal('formModal');
+          showToast('✅ Undangan tersimpan online di GitHub!');
+        } catch (err) {
+          showToast('Gagal simpan: ' + err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '💾 Simpan ke GitHub';
+        }
+      });
+
+      document.getElementById('pdfInput').addEventListener('change', async function(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        event.target.value = '';
+
+        openFormModal(null);
+        const progBox = document.getElementById('ocrProgressBox');
+        const progText = document.getElementById('ocrStatusText');
+        const progBar = document.getElementById('ocrProgressBar');
+        progBox.classList.remove('hidden');
+
+        try {
+          let fullText = '';
+          if (file.type === 'application/pdf') {
+            progText.textContent = 'Membaca teks dari file PDF...';
+            progBar.style.width = '30%';
+            const buffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+            const maxPages = Math.min(pdf.numPages, 2);
+
+            for (let p = 1; p <= maxPages; p++) {
+              const page = await pdf.getPage(p);
+              const content = await page.getTextContent();
+              fullText += content.items.map(function(i) { return i.str; }).join(' ') + '\n';
+            }
+
+            if (fullText.replace(/\s/g, '').length < 40) {
+              progText.textContent = 'PDF hasil scan terdeteksi. Menjalankan OCR...';
+              progBar.style.width = '55%';
+              fullText = '';
+              for (let p = 1; p <= maxPages; p++) {
+                const page = await pdf.getPage(p);
+                const viewport = page.getViewport({ scale: 2.0 });
+                const canvas = document.createElement('canvas');
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+                const res = await Tesseract.recognize(canvas, 'ind+eng');
+                fullText += res.data.text + '\n';
+              }
+            }
+          } else {
+            progText.textContent = 'Menjalankan OCR pada gambar surat...';
+            progBar.style.width = '50%';
+            const res = await Tesseract.recognize(file, 'ind+eng');
+            fullText = res.data.text;
+          }
+
+          progBar.style.width = '100%';
+          progText.textContent = '✅ Selesai dibaca! Silakan periksa kolom di bawah.';
+          const parsed = parseInvitationText(fullText);
+          parsed.rawText = fullText;
+          openFormModal(parsed);
+          document.getElementById('ocrProgressBox').classList.remove('hidden');
+        } catch (err) {
+          progText.textContent = '⚠️ Gagal membaca otomatis: ' + err.message;
+        }
+      });
+
+      updateAdminUI();
+      loadData(false);
+    });
+  </script>
+</body>
+</html>
